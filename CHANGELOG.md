@@ -2,6 +2,12 @@
 
 User-visible changes in each version. Loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/). Downloads are on the [Releases](https://github.com/yassersutojoyo/audiosync/releases) page.
 
+## [Unreleased]
+
+### Fixed
+
+- On the Mac, Windows and Linux, an AirPlay 2 speaker that connected and received audio packets but played silence now plays. The sender sealed the stream with a random key; some speakers decrypt with the first 32 bytes of the pairing secret instead, so they never heard the audio.
+
 ## [0.9.5] - 2026-12-25
 
 On Windows, AudioSync 0.9.3 or 0.9.4 installed for everyone on the PC (in Program Files) can't install this update by itself. Download the installer from the [release page](https://github.com/yassersutojoyo/audiosync/releases/latest) and run it; your settings stay.
