@@ -489,7 +489,8 @@ impl fmt::Debug for Ap2Session {
 
 impl Ap2Session {
     /// A session that asks for its first connect at `now`; `entropy` gives
-    /// the UUIDs, the stream key and the pairing's random values.
+    /// the UUIDs and the pairing's random values. The stream key is filled
+    /// from the pairing secret once pairing completes (P156).
     pub fn new(
         config: Ap2Config,
         ids: SessionIds,
@@ -497,10 +498,12 @@ impl Ap2Session {
         now: Instant,
     ) -> Ap2Session {
         let mut uuids = [0u8; 32];
-        let mut stream_key = zeroize::Zeroizing::new([0u8; STREAM_KEY_BYTES]);
+        let mut unused_key_draw = zeroize::Zeroizing::new([0u8; STREAM_KEY_BYTES]);
+        // Keep the entropy stream aligned with earlier sessions: the draw
+        // that used to become a random `shk` is discarded (P156).
         let drawn = entropy
             .fill(&mut uuids)
-            .and_then(|()| entropy.fill(&mut stream_key[..]));
+            .and_then(|()| entropy.fill(&mut unused_key_draw[..]));
         let mut half = [0u8; 16];
         half.copy_from_slice(&uuids[..16]);
         let session_uuid = bodies::uuid_text(half);
@@ -534,7 +537,7 @@ impl Ap2Session {
             restart: Restart::None,
             session_uuid,
             group_uuid,
-            stream_key,
+            stream_key: zeroize::Zeroizing::new([0u8; STREAM_KEY_BYTES]),
             outputs: VecDeque::new(),
             work: None,
             work_due: None,
@@ -2329,6 +2332,20 @@ impl Ap2Session {
         }
         self.pairing = None;
         self.framing = Some(Framing::control(secret.expose()));
+        // P156: `shk` is the first 32 bytes of the pairing secret. A
+        // transient secret is 64 bytes; a pair-verify secret is already 32.
+        // Receivers that ignore the SETUP `shk` and decrypt with that prefix
+        // stay silent when the sender seals with a random key.
+        let Some(prefix) = secret.expose().get(..STREAM_KEY_BYTES) else {
+            self.shared = Some(secret);
+            return self.fail(
+                ErrorKind::ProtocolError,
+                Some(Method::Post),
+                None,
+                Some("pairing secret shorter than the stream key"),
+            );
+        };
+        self.stream_key.copy_from_slice(prefix);
         self.shared = Some(secret);
         if self.config.pin_pairing {
             self.state = Ap2State::Paired;

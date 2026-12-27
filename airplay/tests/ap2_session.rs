@@ -110,7 +110,7 @@ fn event_framing_swaps_the_roles() {
     );
 }
 
-// covers: P41, P42, P43, P44, P104, P168
+// covers: P41, P42, P43, P44, P104, P156, P168
 // Part of P153: the order and framing after a transient pair-setup.
 #[test]
 fn ap2_session_runs_in_order() {
@@ -249,6 +249,10 @@ fn ap2_session_runs_in_order() {
         .expect("shk data");
     assert_eq!(shk.len(), 32);
     assert!(shk.iter().any(|&byte| byte != 0));
+    // P156: transient pairing's secret is 64 bytes; `shk` is its first 32.
+    let secret = rig.fake.secret.as_ref().expect("pairing secret");
+    assert_eq!(secret.len(), 64);
+    assert_eq!(shk, &secret[..32]);
     for (request, _) in &rig.fake.requests {
         assert!(!request.uri.contains("SETRATEANCHORTIME"));
         assert_ne!(request.method.as_str(), "FLUSHBUFFERED");
@@ -331,7 +335,7 @@ fn info_answer_may_be_only_the_txt_record() {
 
 // Part of P149 and P153: transient and password pairing on the session
 // connection; tests/ap2_pin.rs covers the PIN pairing.
-// covers: P149, P153, P5, P22
+// covers: P149, P153, P5, P22, P156
 #[test]
 fn pairing_goes_on_the_session_connection() {
     let rig = transient();
@@ -368,6 +372,20 @@ fn pairing_goes_on_the_session_connection() {
     config.password = Some(Secret::new("3939".to_owned()));
     let rig = Ap2Rig::new(config, fake);
     assert!(rig.ready(), "{:?} {:?}", rig.keys(), rig.events);
+    // P156: pair-verify's secret is 32 bytes and is the stream key.
+    let secret = rig.fake.secret.as_ref().expect("pairing secret");
+    assert_eq!(secret.len(), 32);
+    let setup = rig.fake.last("SETUP stream").expect("stream SETUP");
+    let body = read_dict(&setup.body).expect("a binary plist");
+    let shk = body
+        .get("streams")
+        .and_then(Value::as_array)
+        .and_then(|streams| streams.first())
+        .and_then(Value::as_dictionary)
+        .and_then(|stream| stream.get("shk"))
+        .and_then(Value::as_data)
+        .expect("shk data");
+    assert_eq!(shk, secret.as_slice());
     assert_eq!(
         rig.keys()[..7],
         [
